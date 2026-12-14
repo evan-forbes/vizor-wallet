@@ -6245,6 +6245,17 @@ async fn run_sync_impl(
             if active.as_ref().is_some_and(|active| *active != uuid) && !awaiting() {
                 continue;
             }
+            let supported = db
+                .get_account(id)
+                .map_err(|e| SyncError::db(e.to_string()))?
+                .is_some_and(|a| {
+                    sync::bonsai::supports(keys::hardware_signer_kind(
+                        zcash_client_backend::data_api::Account::source(&a),
+                    ))
+                });
+            if !supported {
+                continue;
+            }
             let has_keys =
                 sync::bonsai::has_pq_keys(conn, id).map_err(|e| SyncError::db(e.to_string()))?;
             if has_keys && !should_exit() {

@@ -7,6 +7,7 @@ edition = "2021"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
+postcard = { version = "1", default-features = false, features = ["alloc"], optional = true }
 polyval = { version = "=0.6.2", features = ["zeroize"] }
 ghash = { version = "=0.5.1", features = ["zeroize"] }
 zakura-pq-keys = { version = "0.0.1", git = "https://github.com/zakura-core/wallet-libraries.git", rev = "baf6b11fcaec46606827bd251d0d29fc4ee477a3", optional = true }
@@ -316,7 +317,8 @@ opt-level = 3
 opt-level = 3
 
 [features]
-default = ["bonsai-regtest"]
+default = ["bonsai-hardware"]
+bonsai-hardware = ["bonsai-regtest", "dep:postcard"]
 bonsai-regtest = ["dep:zakura-pq-keys", "pczt/v3", "zcash_voting/bonsai-regtest"]
 
 [patch.crates-io]
