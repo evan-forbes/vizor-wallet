@@ -1,0 +1,78 @@
+{
+  "figmaFileUrl": "",
+  "notes": "Paste your Post-quantum / Bonsai Figma frame URLs below (or right in the Copy Review Workbench UI). With FIGMA_TOKEN set, run `python3 tool/pq_copy_review/figma_sync.py` to download Figma renders and extract TEXT layers for automated Code-vs-Figma copy diffing. You can also drop exported Figma PNGs directly into .design-refs/pq-figma/ or onto any screen card in the UI.",
+  "screens": {
+    "home_nav": {
+      "title": "Home & Navigation",
+      "figmaDesktopUrl": "",
+      "figmaMobileUrl": "",
+      "figmaCopies": {}
+    },
+    "vault_intro": {
+      "title": "Vault Intro & Education (How it works?)",
+      "figmaDesktopUrl": "",
+      "figmaMobileUrl": "",
+      "figmaCopies": {}
+    },
+    "vault_home": {
+      "title": "Post-quantum Vault Home",
+      "figmaDesktopUrl": "",
+      "figmaMobileUrl": "",
+      "figmaCopies": {}
+    },
+    "deposit_amount": {
+      "title": "Deposit Amount & Funding Picker",
+      "figmaDesktopUrl": "",
+      "figmaMobileUrl": "",
+      "figmaCopies": {}
+    },
+    "before_deposit": {
+      "title": "Before You Deposit (Trade-offs & Consent)",
+      "figmaDesktopUrl": "",
+      "figmaMobileUrl": "",
+      "figmaCopies": {}
+    },
+    "deposit_review_done": {
+      "title": "Deposit Review, Progress & Success",
+      "figmaDesktopUrl": "",
+      "figmaMobileUrl": "",
+      "figmaCopies": {}
+    },
+    "withdraw_flow": {
+      "title": "Withdraw Amount, Review & Success",
+      "figmaDesktopUrl": "",
+      "figmaMobileUrl": "",
+      "figmaCopies": {}
+    },
+    "receive_qr": {
+      "title": "Receive & QR (Post-quantum / Legacy / Shielded)",
+      "figmaDesktopUrl": "",
+      "figmaMobileUrl": "",
+      "figmaCopies": {}
+    },
+    "send_verify": {
+      "title": "Send, Funding Source & Address Verification",
+      "figmaDesktopUrl": "",
+      "figmaMobileUrl": "",
+      "figmaCopies": {}
+    },
+    "swap_quantum": {
+      "title": "Swap One-Time Address Quantum Copy",
+      "figmaDesktopUrl": "",
+      "figmaMobileUrl": "",
+      "figmaCopies": {}
+    },
+    "unused_orphan": {
+      "title": "Unused / Orphan ARB Keys",
+      "figmaDesktopUrl": "",
+      "figmaMobileUrl": "",
+      "figmaCopies": {}
+    },
+    "rust_and_hardcoded": {
+      "title": "Rust Backend & Hardcoded Dart Errors",
+      "figmaDesktopUrl": "",
+      "figmaMobileUrl": "",
+      "figmaCopies": {}
+    }
+  }
+}

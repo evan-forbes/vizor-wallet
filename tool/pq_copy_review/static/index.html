@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vizor — Post-quantum / Bonsai Copy Review</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-row">
+          <span class="brand-dot"></span>
+          <h1>PQ / Bonsai Copy</h1>
+        </div>
+        <div class="brand-meta" id="branchMeta">Loading…</div>
+      </div>
+
+      <div class="progress-card">
+        <div class="progress-head">
+          <span>Review progress</span>
+          <strong id="progressLabel">0 / 0</strong>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+        </div>
+        <div class="progress-pills" id="progressPills"></div>
+      </div>
+
+      <nav class="nav-modes">
+        <button class="mode-btn active" data-mode="screen">Screens &amp; Flows</button>
+        <button class="mode-btn" data-mode="all">All Strings</button>
+        <button class="mode-btn" data-mode="consistency">Consistency &amp; Glossary</button>
+        <button class="mode-btn" data-mode="export">Export &amp; Apply</button>
+      </nav>
+
+      <div class="sidebar-section-label">Flows &amp; Surfaces</div>
+      <ul class="screen-list" id="screenList"></ul>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h2 id="viewTitle">Home &amp; Navigation</h2>
+          <p id="viewSubtitle"></p>
+        </div>
+        <div class="topbar-actions">
+          <span class="save-indicator" id="saveIndicator">Ready</span>
+          <button class="btn btn-ghost" id="btnTranslatePending" title="Translate all EN-edited keys missing KO/ZH using Vizor style guides & glossary">
+            Translate EN → KO/ZH (<span id="needsTranslateBadge">0</span>)
+          </button>
+          <button class="btn btn-ghost" id="btnReload" title="Reload live ARB / Dart / Rust data from disk">Reload repo</button>
+          <button class="btn btn-primary" id="btnJumpExport">
+            Pending ARB edits (<span id="pendingEditBadge">0</span>)
+          </button>
+        </div>
+      </header>
+
+      <section class="filters-bar" id="filtersBar">
+        <input type="search" id="searchInput" placeholder="Search keys, EN / KO / ZH copy, descriptions, or source files…">
+        <select id="statusFilter">
+          <option value="all">Status: All</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="needs_edit">Needs edit</option>
+          <option value="flagged">Flagged</option>
+          <option value="remove">Remove</option>
+          <option value="edited">Has proposed edits</option>
+        </select>
+        <select id="issueFilter">
+          <option value="all">Lint: All</option>
+          <option value="any">Has any lint finding</option>
+          <option value="error">Errors only</option>
+          <option value="warn">Warnings only</option>
+          <option value="figma-mismatch">Figma mismatch</option>
+          <option value="ko-zh">KO / ZH style issues</option>
+        </select>
+        <div class="locale-toggles">
+          <label><input type="checkbox" id="toggleEn" checked> EN</label>
+          <label><input type="checkbox" id="toggleKo" checked> KO</label>
+          <label><input type="checkbox" id="toggleZh" checked> ZH</label>
+          <label><input type="checkbox" id="toggleFigma" checked> Figma</label>
+        </div>
+        <div class="view-toggle">
+          <button class="seg-btn active" data-layout="cards">Cards</button>
+          <button class="seg-btn" data-layout="table">Table</button>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="btnApproveVisible">Approve visible</button>
+      </section>
+
+      <div class="content-area" id="contentArea">
+        <div class="loading">Loading PQ / Bonsai copy inventory…</div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Full-resolution image lightbox -->
+  <div class="lightbox hidden" id="lightbox">
+    <div class="lightbox-inner">
+      <div class="lightbox-head">
+        <span id="lightboxTitle"></span>
+        <button class="btn btn-ghost btn-sm" id="lightboxClose">Close (Esc)</button>
+      </div>
+      <img id="lightboxImg" alt="Full-size screen preview">
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

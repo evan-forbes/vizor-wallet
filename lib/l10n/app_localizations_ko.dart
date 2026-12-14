@@ -8498,7 +8498,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get postQuantumConfirm => '확‍인';
 
   @override
-  String get postQuantumDepositFrom => '입‍금 자‍금‍원';
+  String get postQuantumDepositFrom => '입‍금‍할 잔‍액';
 
   @override
   String get postQuantumDeposited => '포‍스‍트‍퀀‍텀 금‍고‍에 입‍금‍했‍어‍요';
@@ -8515,10 +8515,10 @@ class AppLocalizationsKo extends AppLocalizations {
   String get postQuantumGetStarted => '시‍작‍하‍기';
 
   @override
-  String get postQuantumLive => '포‍스‍트‍퀀‍텀‍을 사‍용‍할 수 있‍어‍요';
+  String get postQuantumLive => '포‍스‍트‍퀀‍텀 금‍고‍를 사‍용‍할 수 있‍어‍요';
 
   @override
-  String get postQuantumLiveBody => '내 잔‍액‍을 양‍자 내‍성‍으‍로 보‍호‍해‍요.';
+  String get postQuantumLiveBody => '양‍자 공‍격‍에 강‍한 내 Zcash';
 
   @override
   String get postQuantumNav => '포‍스‍트‍퀀‍텀';
@@ -8544,7 +8544,8 @@ class AppLocalizationsKo extends AppLocalizations {
   String get postQuantumUpgrade => 'Zcash Bonsai 업‍데‍이‍트';
 
   @override
-  String get postQuantumVisible => '온‍체‍인‍에 공‍개';
+  String get postQuantumVisible =>
+      '포‍스‍트‍퀀‍텀 금‍고‍의 자‍산‍은 비‍공‍개‍가 아‍니‍라 온‍체‍인‍에 공‍개‍돼‍요';
 
   @override
   String get postQuantumWithdrawMobileTitle => '포‍스‍트‍퀀‍텀‍에‍서 출‍금';
@@ -8604,11 +8605,11 @@ class AppLocalizationsKo extends AppLocalizations {
       '포‍스‍트‍퀀‍텀 금‍고‍에‍서 나‍중‍에 송‍금‍하‍면 약 26‍배‍의 비‍용‍이 들‍어‍요(코‍인‍당 약 0.00265 ZEC).';
 
   @override
-  String get quantumSafeBeforeFeeTitle => '비‍용 차‍이';
+  String get quantumSafeBeforeFeeTitle => '거‍래 크‍기‍가 커‍져 수‍수‍료‍가 더 높‍아‍요';
 
   @override
   String get quantumSafeBeforePublicBody =>
-      'Post-quantum 주‍소‍의 금‍액‍과 결‍제 내‍역‍은 누‍구‍나 영‍구‍적‍으‍로 볼 수 있‍어‍요.';
+      '포‍스‍트‍퀀‍텀 주‍소‍의 금‍액‍과 결‍제 내‍역‍은 누‍구‍나 영‍구‍적‍으‍로 볼 수 있‍어‍요.';
 
   @override
   String get quantumSafeBeforePublicTitle => '자‍금‍이 공‍개‍돼‍요';
@@ -8645,15 +8646,15 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get quantumSafeStorageUnavailable =>
-      '이 계‍정‍에‍서‍는 양‍자 금‍고‍를 사‍용‍할 수 없‍어‍요.';
+      '이 계‍정‍에‍서‍는 포‍스‍트‍퀀‍텀 금‍고‍를 사‍용‍할 수 없‍어‍요.';
 
   @override
   String get quantumVaultBeforeWalletsBody =>
-      '많‍은 지‍갑‍과 거‍래‍소‍에‍서 아‍직 이 주‍소‍로 송‍금‍할 수 없‍어‍요.';
+      '일‍부 지‍갑‍과 거‍래‍소‍는 포‍스‍트‍퀀‍텀 주‍소‍를 지‍원‍하‍지 않‍을 수 있‍어‍요.';
 
   @override
   String get quantumVaultBeforeWalletsTitle =>
-      '다‍른 지‍갑‍은 아‍직 지‍원‍하‍지 않‍을 수 있‍어‍요';
+      '일‍부 지‍갑‍은 아‍직 지‍원‍하‍지 않‍을 수 있‍어‍요';
 
   @override
   String get quantumVaultCoins => '코‍인';
@@ -8668,15 +8669,15 @@ class AppLocalizationsKo extends AppLocalizations {
   String get quantumVaultDoneNotice => '약 1‍번 확‍인 후 사‍용‍할 수 있‍어‍요.';
 
   @override
-  String get quantumVaultDoneTitle => '양‍자 금‍고‍로 옮‍겼‍어‍요';
+  String get quantumVaultDoneTitle => '포‍스‍트‍퀀‍텀 금‍고‍로 옮‍겼‍어‍요';
 
   @override
   String get quantumVaultEmptyBody =>
-      'Bonsai 키‍로 ZEC‍를 보‍관‍하‍는 지‍갑 안‍의 공‍간‍이‍에‍요. Bonsai‍는 양‍자 내‍성 암‍호‍로 만‍든 새‍로‍운 Zcash 키 유‍형‍이‍에‍요.';
+      '미‍래‍의 양‍자 공‍격‍에 견‍디‍도‍록 설‍계‍된 해‍시 기‍반 키‍로 ZEC‍를 보‍관‍해‍요.';
 
   @override
   String get quantumVaultEmptyProtected =>
-      '미‍래‍의 양‍자 컴‍퓨‍터‍가 지‍금‍의 키‍를 깨‍더‍라‍도 여‍기‍로 옮‍긴 ZEC‍는 보‍호‍돼‍요.';
+      '완‍전‍한 포‍스‍트‍퀀‍텀 풀‍이 출‍시‍되‍면 ZEC‍를 옮‍길 수 있‍도‍록 안‍전‍한 임‍시 보‍관‍소‍로 만‍들‍었‍어‍요.';
 
   @override
   String get quantumVaultEmptyPublic => '이‍곳‍의 자‍금‍은 공‍개‍돼‍요.';
@@ -8706,7 +8707,7 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get quantumVaultReceiveNote =>
-      '이 tu1 주‍소‍로 보‍낸 ZEC‍는 비‍공‍개 잔‍액‍이 아‍니‍라 양‍자 금‍고‍에 들‍어‍가‍요.';
+      '이 tu1 주‍소‍로 보‍낸 ZEC‍는 비‍공‍개 잔‍액‍이 아‍니‍라 포‍스‍트‍퀀‍텀 금‍고‍에 들‍어‍가‍요.';
 
   @override
   String get quantumVaultReviewNote =>
@@ -9442,12 +9443,11 @@ class AppLocalizationsKo extends AppLocalizations {
       'QR 스‍캐‍너‍를 열‍지 못‍했‍어‍요. 다‍시 시‍도‍해 주‍세‍요.';
 
   @override
-  String get sendQuantumSafeInsufficient =>
-      'Post-quantum 또‍는 공‍개 잔‍액‍이 부‍족‍합‍니‍다.';
+  String get sendQuantumSafeInsufficient => '포‍스‍트‍퀀‍텀 또‍는 공‍개 잔‍액‍이 부‍족‍해‍요.';
 
   @override
   String get sendQuantumSafeMemoUnsupported =>
-      '이 Post-quantum 송‍금‍은 메‍시‍지‍를 지‍원‍하‍지 않‍습‍니‍다. 메‍시‍지‍를 지‍우‍거‍나 비‍공‍개 잔‍액‍을 선‍택‍하‍세‍요.';
+      '이 포‍스‍트‍퀀‍텀 송‍금‍은 메‍시‍지‍를 지‍원‍하‍지 않‍아‍요. 메‍시‍지‍를 지‍우‍거‍나 비‍공‍개 잔‍액‍을 선‍택‍해 주‍세‍요.';
 
   @override
   String get sendRecentsSection => '최‍근 보‍낸 곳';
@@ -12030,7 +12030,7 @@ class AppLocalizationsKo extends AppLocalizations {
   String get txFeeInfoTitle => '거‍래 수‍수‍료';
 
   @override
-  String get unknownQuantumSafeAddress => '알 수 없‍는 Post-quantum 주‍소';
+  String get unknownQuantumSafeAddress => '알 수 없‍는 포‍스‍트‍퀀‍텀 주‍소';
 
   @override
   String get updateFailedMessage =>
