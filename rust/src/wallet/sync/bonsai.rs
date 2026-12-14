@@ -106,7 +106,20 @@ fn indexed_value(path: &str, id: AccountUuid) -> Result<u64, String> {
         [id.expose_uuid()],|r|r.get(0)).map_err(error)
 }
 
-pub(crate) fn balance(path: &str, uuid: &str) -> Result<Option<(u64, u64)>, String> {
+#[cfg(test)]
+fn balance(path: &str, uuid: &str) -> Result<Option<(u64, u64)>, String> {
+    balance_with_pending(
+        path,
+        uuid,
+        &mut transactions::PendingSpendableRead::default(),
+    )
+}
+
+pub(crate) fn balance_with_pending(
+    path: &str,
+    uuid: &str,
+    pending: &mut transactions::PendingSpendableRead,
+) -> Result<Option<(u64, u64)>, String> {
     use zcash_client_sqlite::wallet::pq_transparent::PqTransparentBalanceStatus;
     let id = keys::parse_account_uuid(uuid)?;
     let mut db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
@@ -127,10 +140,85 @@ pub(crate) fn balance(path: &str, uuid: &str) -> Result<Option<(u64, u64)>, Stri
     else {
         return Ok(None);
     };
+    // Only attach hints to the matching balance snapshot. Never let a
+    // missing hint invalidate an otherwise usable balance.
+    let expected = confirmed.value_pending_spendability.into_u64();
+    if expected > 0 && confirmed.tip.height == u64::from(pending.tip_height) {
+        if let Ok(entries) =
+            waiting_receipts(path, id, pending.tip_height, &confirmed.tip.hash, expected)
+        {
+            pending.entries.extend(entries);
+        }
+    }
     Ok(Some((
         confirmed.total().into_u64(),
         confirmed.spendable_value.into_u64(),
     )))
+}
+
+/// Only recently mined receipts can be waiting on depth. The SDK validates
+/// their funding and supplies the exact pending bucket, excluding reservations.
+/// Fail closed on a changed tip, mismatched total or any immature coinbase.
+fn waiting_receipts(
+    path: &str,
+    account: AccountUuid,
+    tip: u32,
+    hash: &[u8],
+    expected: u64,
+) -> Result<Vec<transactions::PendingSpendable>, String> {
+    let depth = u32::from(crate::wallet::confirmations_policy().untrusted());
+    let conn = open_readonly_conn(path)?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT r.txid, t.mined_height, t.raw, SUM(r.value_zat),
+                EXISTS (SELECT 1 FROM pq_transparent_receipts input
+                        WHERE input.account_id=r.account_id AND input.spent_by=r.txid)
+         FROM pq_transparent_receipts r
+         JOIN accounts a ON a.id=r.account_id
+         JOIN pq_transparent_transactions t ON t.txid=r.txid
+         WHERE a.uuid=?1 AND r.spent_by IS NULL AND r.scope=0
+           AND t.mined_height BETWEEN ?2 AND ?3
+           AND EXISTS (SELECT 1 FROM blocks WHERE height=?3 AND hash=?4)
+           AND NOT EXISTS (SELECT 1 FROM transparent_outpoint_reservations x
+                           WHERE x.txid=r.txid AND x.output_index=r.output_index)
+         GROUP BY r.txid",
+        )
+        .map_err(error)?;
+    let mut rows = stmt
+        .query(params![
+            account.expose_uuid(),
+            (i64::from(tip) + 2) - i64::from(depth),
+            tip,
+            hash
+        ])
+        .map_err(error)?;
+    let mut entries = Vec::new();
+    let mut total = 0u64;
+    while let Some(row) = rows.next().map_err(error)? {
+        let txid: Vec<u8> = row.get(0).map_err(error)?;
+        let raw: Vec<u8> = row.get(2).map_err(error)?;
+        let tx =
+            Transaction::read(&raw[..], zcash_protocol::consensus::BranchId::Nu8).map_err(error)?;
+        if tx.is_coinbase() || tx.txid().as_ref().as_slice() != txid {
+            return Ok(Vec::new());
+        }
+        let confirmations = tip - row.get::<_, u32>(1).map_err(error)? + 1;
+        let value = row.get(3).map_err(error)?;
+        total = total.checked_add(value).ok_or("PQ receipt overflow")?;
+        entries.push(transactions::PendingSpendable {
+            pool: "quantum_safe",
+            txid,
+            value,
+            is_change: row.get(4).map_err(error)?,
+            confirmations,
+            blocks_until_spendable: depth - confirmations,
+        });
+    }
+    Ok(if total == expected {
+        entries
+    } else {
+        Vec::new()
+    })
 }
 
 // Use the SDK's verified coin reader and shared reservation namespace.
@@ -201,8 +289,16 @@ pub(crate) fn external_pq_key(
     .then_some((*account, *index))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RequestState {
+    Ready,
+    Executing,
+    DiscardOnly,
+}
+
 #[derive(Clone)]
 struct Request {
+    state: RequestState,
     network: WalletNetwork,
     path: String,
     account: AccountUuid,
@@ -538,6 +634,21 @@ async fn refresh_inner(
 }
 
 fn recover_unsigned(path: &str, db: &mut WalletDatabase, id: AccountUuid) -> Result<(), String> {
+    // A dropped future may never deliver its error to the caller that normally
+    // discards it. Retry that same idempotent cleanup outside both locks. The
+    // SDK only cancels unsigned drafts, preserving signed bytes for rebroadcast.
+    let abandoned = REQUESTS
+        .lock()
+        .map_err(error)?
+        .iter()
+        .filter(|(_, r)| r.state == RequestState::DiscardOnly && r.path == path && r.account == id)
+        .map(|(&handle, r)| (handle, r.flow.clone()))
+        .collect::<Vec<_>>();
+    for (handle, flow) in abandoned {
+        if let Err(e) = super::pczt::discard_proposal(handle, &flow) {
+            log::warn!("Quantum-Safe draft cleanup deferred: {e}");
+        }
+    }
     with_wallet_db_write_lock("bonsai.recover_unsigned", || {
         let active = REQUESTS
             .lock()
@@ -906,6 +1017,9 @@ fn inputs_with_source(
     Ok(result)
 }
 
+const SYNC_REQUIRED: &str = "Sync Quantum-Safe funds before sending";
+const TIP_MISMATCH: &str = "Quantum-Safe node and indexed wallet tips differ; sync before sending";
+
 fn require_index(path: &str, id: AccountUuid, height: BlockHeight) -> Result<(), String> {
     use zcash_client_sqlite::wallet::pq_transparent::PqTransparentBalanceStatus;
     let mut db = crate::wallet::db::open_wallet_db_readonly_with_timeout(
@@ -922,7 +1036,7 @@ fn require_index(path: &str, id: AccountUuid, height: BlockHeight) -> Result<(),
         {
             Ok(())
         }
-        _ => Err("Sync Quantum-Safe funds before sending".into()),
+        _ => Err(SYNC_REQUIRED.into()),
     }
 }
 
@@ -945,7 +1059,7 @@ fn require_live_index(
         )
         .map_err(error)?;
     if live.hash.len() != 32 || live.hash != hash {
-        return Err("Quantum-Safe node and indexed wallet tips differ; sync before sending".into());
+        return Err(TIP_MISMATCH.into());
     }
     Ok(())
 }
@@ -957,8 +1071,8 @@ enum Funding {
     Pq,
 }
 
-/// Until the testnet relay accepts ZIP 317 revision 3, keep charging each
-/// full-sized PQ input at the previous rate. Common now discounts PQ bytes
+/// Mainnet uses ZIP 317 revision 3 at NU8. Keep the previous fee floor
+/// for test networks with older relays. Common discounts PQ bytes
 /// even with a custom divisor. Set the minimum for the *selected* coins so
 /// quote, Max and signing all use the same fee. A PQ spend returns change
 /// to a spent key, so only a shielded recipient adds two padded actions.
@@ -974,6 +1088,10 @@ fn transparent_fee_rule(
         },
         pq::{pq_input_size, single_key_script_sig_len},
     };
+
+    if bonsai_network() == WalletNetwork::Main {
+        return shielded::rule(height).map_err(|_| payment::PaymentError::Build);
+    }
 
     let mut bytes = 0;
     for input in inputs {
@@ -1154,6 +1272,7 @@ fn plan(
     };
     draft.handle = Some(handle);
     let saved = Request {
+        state: RequestState::Ready,
         network: bonsai_network(),
         path: path.into(),
         account: id,
@@ -1250,45 +1369,87 @@ fn propose_with_source(
         })
     })
 }
-pub(crate) fn request_context(
+/// Claim before loading secrets. Keep the entry visible to recover_unsigned
+/// while the caller awaits RPCs, without holding a mutex during I/O.
+pub(super) struct ExecutionClaim {
+    handle: u64,
+    request: Request,
+    on_drop: Option<RequestState>,
+}
+
+pub(super) fn claim_execution(
     path: &str,
     handle: u64,
     flow: &str,
-) -> Result<Option<(WalletNetwork, AccountUuid)>, String> {
+) -> Result<Option<ExecutionClaim>, String> {
     proposal_locks::require_active_session()?;
-    let requests = REQUESTS.lock().map_err(error)?;
-    match requests.get(&handle) {
-        Some(r) if r.flow == flow && r.path == path => Ok(Some((r.network, r.account))),
-        Some(_) => Err("Proposal owner mismatch".into()),
-        None => Ok(None),
+    let mut requests = REQUESTS.lock().map_err(error)?;
+    let Some(r) = requests.get_mut(&handle) else {
+        return Ok(None);
+    };
+    if r.path != path || r.flow != flow {
+        return Err("Proposal owner mismatch".into());
+    }
+    if r.state != RequestState::Ready {
+        return Err("Proposal already executing or consumed".into());
+    }
+    r.state = RequestState::Executing;
+    Ok(Some(ExecutionClaim {
+        handle,
+        request: r.clone(),
+        on_drop: Some(RequestState::DiscardOnly),
+    }))
+}
+
+impl Drop for ExecutionClaim {
+    fn drop(&mut self) {
+        // A cancelled future or an error cannot reopen a signing capability.
+        let mut requests = REQUESTS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(state) = self.on_drop {
+            if let Some(r) = requests.get_mut(&self.handle) {
+                r.state = state;
+            }
+        } else {
+            requests.remove(&self.handle);
+        }
     }
 }
+
 pub(crate) fn discard(handle: u64, flow: &str) -> Result<(), String> {
-    let request = REQUESTS.lock().map_err(error)?.get(&handle).cloned();
-    if let Some(r) = request {
-        let _network = crate::wallet::network::enter_pq_network(r.network);
+    let (network, path, durable_id) = {
+        let mut requests = REQUESTS.lock().map_err(error)?;
+        let Some(r) = requests.get_mut(&handle) else {
+            return Ok(());
+        };
         if r.flow != flow {
             return Err("Send flow mismatch".into());
         }
-        let cancelled = with_wallet_db_write_lock("bonsai.cancel", || {
-            let mut db = open_wallet_db_for_read(&r.path, bonsai_network())?;
-            let cancelled = db
-                .cancel_pq_transparent_payment(r.durable_id)
-                .map_err(error)?;
-            if cancelled {
-                let conn = open_wallet_raw_conn_with_timeout(&r.path, READ_DB_BUSY_TIMEOUT)?;
-                conn.execute(
-                    "DELETE FROM ext_vizor_bonsai_payments WHERE proposal_id=?1",
-                    [r.durable_id],
-                )
-                .map_err(error)?;
-            }
-            Ok::<_, String>(cancelled)
-        })?;
-        REQUESTS.lock().map_err(error)?.remove(&handle);
-        if cancelled {
-            super::finish_stored_proposal(handle, flow, true)?;
+        // A losing caller must not reach the shared input lock cleanup.
+        if r.state == RequestState::Executing {
+            return Err("Proposal execution in progress".into());
         }
+        r.state = RequestState::DiscardOnly;
+        (r.network, r.path.clone(), r.durable_id)
+    };
+    let _network = crate::wallet::network::enter_pq_network(network);
+    let cancelled = with_wallet_db_write_lock("bonsai.cancel", || {
+        let mut db = open_wallet_db_for_read(&path, bonsai_network())?;
+        let cancelled = db
+            .cancel_pq_transparent_payment(durable_id)
+            .map_err(error)?;
+        if cancelled {
+            let conn = open_wallet_raw_conn_with_timeout(&path, READ_DB_BUSY_TIMEOUT)?;
+            conn.execute(
+                "DELETE FROM ext_vizor_bonsai_payments WHERE proposal_id=?1",
+                [durable_id],
+            )
+            .map_err(error)?;
+        }
+        Ok::<_, String>(cancelled)
+    })?;
+    REQUESTS.lock().map_err(error)?.remove(&handle);
+    if cancelled {
+        super::finish_stored_proposal(handle, flow, true)?;
     }
     Ok(())
 }
@@ -1342,19 +1503,15 @@ async fn checked_for_broadcast(
     }
 }
 
-pub(crate) async fn execute(
-    path: &str,
-    url: &str,
-    handle: u64,
-    flow: &str,
-    seed: SecretVec<u8>,
-) -> Result<send::ExecuteProposalResult, String> {
-    authorize(
-        path,
-        url,
-        handle,
-        flow,
-        move |path, r, db, index, height| {
+impl ExecutionClaim {
+    pub(super) async fn execute(
+        self,
+        url: &str,
+        load_seed: impl FnOnce(WalletNetwork, AccountUuid) -> Result<SecretVec<u8>, String>,
+    ) -> Result<send::ExecuteProposalResult, String> {
+        let network = self.request.network;
+        let seed = load_seed(network, self.request.account)?;
+        self.authorize(url, move |path, r, db, index, height| {
             software_account(db, r.account)?;
             let seed_fingerprint = verify_seed(db, r.account, &seed)?;
             let mut pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
@@ -1397,55 +1554,63 @@ pub(crate) async fn execute(
             })
             .map_err(|e| format!("Quantum-Safe signing failed: {e:?}"))?;
             Ok(pczt.serialize())
-        },
-    )
-    .await
-}
-
-async fn authorize(
-    path: &str,
-    url: &str,
-    handle: u64,
-    flow: &str,
-    sign: impl FnOnce(
-        &str,
-        &Request,
-        &WalletDatabase,
-        zip32::AccountId,
-        BlockHeight,
-    ) -> Result<Vec<u8>, String>,
-) -> Result<send::ExecuteProposalResult, String> {
-    let (network, _) = request_context(path, handle, flow)?.ok_or("Proposal not found")?;
-    crate::wallet::network::in_pq_network(
-        network,
-        authorize_in_context(path, url, handle, flow, sign),
-    )
-    .await
-}
-
-async fn authorize_in_context(
-    path: &str,
-    url: &str,
-    handle: u64,
-    flow: &str,
-    sign: impl FnOnce(
-        &str,
-        &Request,
-        &WalletDatabase,
-        zip32::AccountId,
-        BlockHeight,
-    ) -> Result<Vec<u8>, String>,
-) -> Result<send::ExecuteProposalResult, String> {
-    proposal_locks::require_active_session()?;
-    let r = REQUESTS
-        .lock()
-        .map_err(error)?
-        .get(&handle)
-        .cloned()
-        .ok_or("Proposal not found")?;
-    if r.path != path || r.flow != flow {
-        return Err("Proposal owner mismatch".into());
+        })
+        .await
     }
+
+    async fn authorize(
+        mut self,
+        url: &str,
+        sign: impl FnOnce(
+            &str,
+            &Request,
+            &WalletDatabase,
+            zip32::AccountId,
+            BlockHeight,
+        ) -> Result<Vec<u8>, String>,
+    ) -> Result<send::ExecuteProposalResult, String> {
+        let network = self.request.network;
+        proposal_locks::require_active_session()?;
+        let result = crate::wallet::network::in_pq_network(
+            network,
+            execute_in_context(url, self.handle, &self.request, sign, &mut self.on_drop),
+        )
+        .await;
+        if result.is_ok() {
+            self.on_drop = None;
+        }
+        result
+    }
+}
+
+#[cfg(test)]
+async fn execute(
+    path: &str,
+    url: &str,
+    handle: u64,
+    flow: &str,
+    seed: SecretVec<u8>,
+) -> Result<send::ExecuteProposalResult, String> {
+    claim_execution(path, handle, flow)?
+        .ok_or("Proposal not found")?
+        .execute(url, |_, _| Ok(seed))
+        .await
+}
+
+async fn execute_in_context(
+    url: &str,
+    handle: u64,
+    r: &Request,
+    sign: impl FnOnce(
+        &str,
+        &Request,
+        &WalletDatabase,
+        zip32::AccountId,
+        BlockHeight,
+    ) -> Result<Vec<u8>, String>,
+    on_drop: &mut Option<RequestState>,
+) -> Result<send::ExecuteProposalResult, String> {
+    let path = r.path.as_str();
     // Like other sends, a payment's check and broadcast use their own Tor circuit.
     let mut client = crate::wallet::sync_engine::open_isolated_lwd_channel(url)
         .await
@@ -1459,24 +1624,26 @@ async fn authorize_in_context(
     let live = crate::wallet::sync_engine::get_latest_block(&mut client)
         .await
         .map_err(error)?;
-    let signing_path = path.to_owned();
-    let signing_request = r.clone();
-    let signing_flow = flow.to_owned();
     // Keep the chain-parameter context on this thread. Tokio lends its worker
     // to another thread while this CPU-heavy proof/signing section is running.
     let (signed, durable) = tokio::task::block_in_place(move || {
-        let path = signing_path.as_str();
-        let r = &signing_request;
         let _network = crate::wallet::network::enter_pq_network(r.network);
-        let flow = signing_flow.as_str();
+        let flow = r.flow.as_str();
         let mut durable = None;
         let signed = (|| {
             let db = open_wallet_db_for_read(path, bonsai_network())?;
             let index = account(&db, r.account)?;
             let height = target(&db)?;
-            require_live_index(path, r.account, &live)?;
+            // Only a pre-signing tip race may reuse this reviewed proposal.
+            if let Err(e) = require_live_index(path, r.account, &live) {
+                if matches!(e.as_str(), SYNC_REQUIRED | TIP_MISMATCH) {
+                    *on_drop = Some(RequestState::Ready);
+                }
+                return Err(e);
+            }
             if live.height.checked_add(1) != Some(u64::from(u32::from(height))) {
-                return Err("Sync Quantum-Safe funds before sending".into());
+                *on_drop = Some(RequestState::Ready);
+                return Err(SYNC_REQUIRED.into());
             }
             let signed_pczt = sign(path, r, &db, index, height)?;
             with_wallet_db_write_lock("bonsai.store_signed", || {
@@ -1513,7 +1680,6 @@ async fn authorize_in_context(
         Ok(raw) => raw,
         Err(e) => {
             if let Some((txid, _)) = durable {
-                REQUESTS.lock().map_err(error)?.remove(&handle);
                 return Ok(send::ExecuteProposalResult {
                     txids: txid,
                     status: "pending_broadcast".into(),
@@ -1528,7 +1694,6 @@ async fn authorize_in_context(
         }
     };
     if let Err(e) = checked_for_broadcast(path, r.account, r.durable_id, &mut client).await {
-        REQUESTS.lock().map_err(error)?.remove(&handle);
         let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
             .map_err(error)?;
         return Ok(send::ExecuteProposalResult {
@@ -1560,7 +1725,6 @@ async fn authorize_in_context(
     }
     let tx = Transaction::read(raw.as_slice(), zcash_protocol::consensus::BranchId::Nu8)
         .map_err(error)?;
-    REQUESTS.lock().map_err(error)?.remove(&handle);
     Ok(send::ExecuteProposalResult {
         txids: tx.txid().to_string(),
         status: if message.is_none() {

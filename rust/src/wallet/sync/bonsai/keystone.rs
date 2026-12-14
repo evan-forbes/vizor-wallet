@@ -508,23 +508,25 @@ pub(crate) async fn finish(
     flow: &str,
     signed: Vec<u8>,
 ) -> Result<send::ExecuteProposalResult, String> {
-    authorize(path, url, handle, flow, move |path, r, db, _, height| {
-        keystone(db, r.account)?;
-        let pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
-            .map_err(|e| format!("Invalid proposal: {e:?}"))?;
-        signing_checks::inputs(path, r, &pczt)?;
-        if !pczt.has_shielded_activity() {
-            return Ok(signed);
-        }
-        // Prove after signing to keep the proof out of both QRs.
-        let mut signed = Pczt::parse(&signed, &bonsai_network(), height)
-            .map_err(|e| format!("Invalid Keystone reply: {e:?}"))?;
-        signed
-            .prove(super::super::pczt::ironwood_orchard_proving_key())
-            .map_err(|e| format!("Ironwood proof failed: {e:?}"))?;
-        Ok(signed.serialize())
-    })
-    .await
+    claim_execution(path, handle, flow)?
+        .ok_or("Proposal not found")?
+        .authorize(url, move |path, r, db, _, height| {
+            keystone(db, r.account)?;
+            let pczt = Pczt::parse(&r.envelope, &bonsai_network(), height)
+                .map_err(|e| format!("Invalid proposal: {e:?}"))?;
+            signing_checks::inputs(path, r, &pczt)?;
+            if !pczt.has_shielded_activity() {
+                return Ok(signed);
+            }
+            // Prove after signing to keep the proof out of both QRs.
+            let mut signed = Pczt::parse(&signed, &bonsai_network(), height)
+                .map_err(|e| format!("Invalid Keystone reply: {e:?}"))?;
+            signed
+                .prove(super::super::pczt::ironwood_orchard_proving_key())
+                .map_err(|e| format!("Ironwood proof failed: {e:?}"))?;
+            Ok(signed.serialize())
+        })
+        .await
 }
 
 #[cfg(test)]

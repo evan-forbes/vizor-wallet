@@ -291,6 +291,35 @@ async fn awaiting_rebroadcast_tracks_an_unsent_payment() {
 }
 
 #[test]
+fn vault_receipts_wait_only_until_the_sixth_confirmation() {
+    let f = Fixture::new();
+    let conn = open_wallet_raw_conn_with_timeout(f.path(), READ_DB_BUSY_TIMEOUT).unwrap();
+    for (height, remaining) in [(20, 5), (16, 1), (15, 0)] {
+        conn.execute(
+            "UPDATE pq_transparent_transactions SET mined_height=?1",
+            [height],
+        )
+        .unwrap();
+        let b = crate::api::sync::get_balance(f.path().into(), "regtest".into(), f.uuid.clone())
+            .unwrap();
+        assert_eq!(b.quantum_safe_total, Some(1_000_000));
+        if remaining == 0 {
+            assert!(b.pending_spendable.is_empty());
+            assert_eq!(b.quantum_safe_spendable, Some(1_000_000));
+        } else {
+            assert_eq!(b.quantum_safe_spendable, Some(0));
+            assert_eq!(b.pending_spendable.len(), 1);
+            let entry = &b.pending_spendable[0];
+            assert_eq!(entry.pool, "quantum_safe");
+            assert!(!entry.is_change);
+            assert_eq!(entry.value, 1_000_000);
+            assert_eq!(entry.blocks_until_spendable, remaining);
+            assert_eq!(entry.confirmations, 6 - remaining);
+        }
+    }
+}
+
+#[test]
 fn ordinary_balance_total_excludes_separately_reported_bonsai_funds() {
     let f = Fixture::new();
     let b =
@@ -341,7 +370,7 @@ fn cancelled_review_releases_inputs_and_unexposed_change() {
     let f = Fixture::new();
     let p = propose(f.path(), &f.uuid, &f.address, 100_000, "flow").unwrap();
     assert!(propose(f.path(), &f.uuid, &f.address, 100_000, "other").is_err());
-    assert!(request_context(f.path(), p.proposal_id, "other").is_err());
+    assert!(claim_execution(f.path(), p.proposal_id, "other").is_err());
     super::super::pczt::discard_proposal(p.proposal_id, "flow").unwrap();
     let conn = open_readonly_conn(f.path()).unwrap();
     // Repeated cancellations must leave the spent key available for change.
@@ -366,6 +395,187 @@ fn cancelled_review_releases_inputs_and_unexposed_change() {
         .unwrap(),
         1
     );
+}
+
+async fn wait_for_broadcast(
+    server: &crate::wallet::sync_engine::test_lwd::CapturingLwd,
+    work: impl std::future::Future,
+) {
+    tokio::select! {
+        _ = work => panic!("broadcast gate was bypassed"),
+        _ = async {
+            while server.count("/SendTransaction") == 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        } => {},
+        _ = tokio::time::sleep(std::time::Duration::from_secs(30)) => panic!("broadcast did not start"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn execution_claim_blocks_reentry_and_discard_during_sync() {
+    let f = Fixture::new();
+    let id = propose(f.path(), &f.uuid, &f.address, 100_000, "busy")
+        .unwrap()
+        .proposal_id;
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    let gate = server.hold_responses("/SendTransaction");
+    let loads = std::cell::Cell::new(0);
+    let run = || {
+        super::super::send::execute_proposal_with_seed_loader(
+            f.path(),
+            &server.url,
+            id,
+            "busy",
+            |_, _| {
+                loads.set(loads.get() + 1);
+                assert!(claim_execution(f.path(), id, "busy").is_err());
+                Ok(SecretVec::new(f.seed.expose_secret().to_vec()))
+            },
+            None,
+            None,
+        )
+    };
+    let mut winner = Box::pin(run());
+    assert!(futures::poll!(&mut winner).is_pending());
+    assert_eq!(loads.get(), 1);
+    assert!(run().await.is_err());
+    assert!(super::super::pczt::discard_proposal(id, "busy").is_err());
+    let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    recover_unsigned(
+        f.path(),
+        &mut db,
+        keys::parse_account_uuid(&f.uuid).unwrap(),
+    )
+    .unwrap();
+    assert!(super::super::stored_proposal_lock(id, "busy").is_ok());
+    wait_for_broadcast(&server, &mut winner).await;
+    assert!(run().await.is_err());
+    assert!(super::super::pczt::discard_proposal(id, "busy").is_err());
+    gate.notify_one();
+    assert_eq!(winner.await.unwrap().status, "broadcasted");
+    assert!(run().await.is_err());
+    assert_eq!(loads.get(), 1);
+    assert_eq!(server.count("/SendTransaction"), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelled_execution_and_seed_failure_only_allow_cleanup() {
+    let f = Fixture::new();
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    for cancel in [false, true] {
+        let id = propose(f.path(), &f.uuid, &f.address, 100_000, "cancel")
+            .unwrap()
+            .proposal_id;
+        let mut work = Box::pin(super::super::send::execute_proposal_with_seed_loader(
+            f.path(),
+            &server.url,
+            id,
+            "cancel",
+            |_, _| {
+                if cancel {
+                    Ok(SecretVec::new(f.seed.expose_secret().to_vec()))
+                } else {
+                    Err("synthetic seed failure".into())
+                }
+            },
+            None,
+            None,
+        ));
+        if cancel {
+            assert!(futures::poll!(&mut work).is_pending());
+            drop(work);
+        } else {
+            assert!(work.await.is_err());
+        }
+        assert!(claim_execution(f.path(), id, "cancel").is_err());
+        if cancel {
+            let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+            recover_unsigned(
+                f.path(),
+                &mut db,
+                keys::parse_account_uuid(&f.uuid).unwrap(),
+            )
+            .unwrap();
+            assert!(super::super::stored_proposal_lock(id, "cancel").is_err());
+            assert!(claim_execution(f.path(), id, "cancel").unwrap().is_none());
+        }
+        super::super::pczt::discard_proposal(id, "cancel").unwrap();
+        super::super::pczt::discard_proposal(id, "cancel").unwrap();
+        assert!(super::super::stored_proposal_lock(id, "cancel").is_err());
+    }
+    assert_eq!(server.count("/SendTransaction"), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dropped_broadcast_keeps_the_signed_payment_for_recovery() {
+    let f = Fixture::new();
+    let id = propose(f.path(), &f.uuid, &f.address, 100_000, "signed")
+        .unwrap()
+        .proposal_id;
+    let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai(20).await;
+    let gate = server.hold_responses("/SendTransaction");
+    let mut work = Box::pin(execute(
+        f.path(),
+        &server.url,
+        id,
+        "signed",
+        SecretVec::new(f.seed.expose_secret().to_vec()),
+    ));
+    wait_for_broadcast(&server, &mut work).await;
+    drop(work);
+    gate.notify_one();
+    let conn = open_readonly_conn(f.path()).unwrap();
+    let signed = || {
+        conn.query_row(
+            "SELECT signed_tx FROM pq_transparent_proposals",
+            [],
+            |row| row.get::<_, Vec<u8>>(0),
+        )
+        .unwrap()
+    };
+    let raw = signed();
+    let mut db = open_wallet_db_for_read(f.path(), WalletNetwork::Regtest).unwrap();
+    recover_unsigned(
+        f.path(),
+        &mut db,
+        keys::parse_account_uuid(&f.uuid).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(signed(), raw);
+    assert!(claim_execution(f.path(), id, "signed").unwrap().is_none());
+    assert!(propose(f.path(), &f.uuid, &f.address, 100_000, "reuse").is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tip_races_reopen_only_the_unsigned_request() {
+    let f = Fixture::new();
+    let id = propose(f.path(), &f.uuid, &f.address, 100_000, "retry")
+        .unwrap()
+        .proposal_id;
+    for (height, hash) in [(21, 0), (20, 1), (20, 0)] {
+        let server = crate::wallet::sync_engine::test_lwd::CapturingLwd::start_for_bonsai_at_tip(
+            height, [hash; 32],
+        )
+        .await;
+        let result = execute(
+            f.path(),
+            &server.url,
+            id,
+            "retry",
+            SecretVec::new(f.seed.expose_secret().to_vec()),
+        )
+        .await;
+        if height == 20 && hash == 0 {
+            assert_eq!(result.unwrap().status, "broadcasted");
+            assert_eq!(server.count("/SendTransaction"), 1);
+        } else {
+            let e = result.err().unwrap();
+            assert!(matches!(e.as_str(), SYNC_REQUIRED | TIP_MISMATCH), "{e}");
+            assert_eq!(server.count("/SendTransaction"), 0);
+        }
+    }
+    assert!(claim_execution(f.path(), id, "retry").unwrap().is_none());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -437,6 +647,75 @@ fn corrupt_funding_and_stale_discovery_cannot_authorize_spending() {
     assert!(quote(f.path(), &f.uuid, &f.address, Some(100_000))
         .unwrap_err()
         .contains("Sync"));
+}
+
+#[test]
+fn mainnet_nu8_quotes_and_signs_with_zip317_revision_3() {
+    let network = WalletNetwork::Main;
+    let _scope = crate::wallet::network::enter_pq_network(network);
+    let activation = BlockHeight::from_u32(3_685_000);
+    let seed = SecretVec::new(vec![0x42; 64]);
+    let fp = zip32::fingerprint::SeedFingerprint::from_seed(seed.expose_secret()).unwrap();
+    let account = zip32::AccountId::ZERO;
+    assert!(SeedPqSigner::new(&seed, &network, activation - 1).is_err());
+    let mut signer = SeedPqSigner::new(&seed, &network, activation).unwrap();
+    let key = signer
+        .keygen_public(
+            account,
+            PqKeyPolicy::first_slice(),
+            PqKeyIndex::ZERO..PqKeyIndex::new(1).unwrap(),
+        )
+        .unwrap()
+        .remove(0);
+    let receiver = BonsaiReceiver::from_provisioned_key(&network, &key, activation).unwrap();
+    let address = receiver.address();
+    assert!(is_receiver(&address, network));
+    assert!(!is_receiver(&address, WalletNetwork::Test));
+    let height = activation + 10;
+    let to = Destination::from_payment_address(&network, height, &address)
+        .unwrap()
+        .unwrap();
+    // A synthetic, local input. Exercise the wallet's actual signature profile.
+    let inputs = [SelectedCoin::PqTransparent {
+        outpoint: OutPoint::new([7; 32], 0),
+        coin: PqTxOut::new(
+            Zatoshis::const_from_u64(1_000_000),
+            transparent::pq::ParameterSet::Bonsai,
+            *receiver.commitment(),
+        ),
+        public_key: key.public_key,
+        origin: pq_key_origin(&fp, account, &key),
+    }];
+    let rule = transparent_fee_rule(height, &inputs, &to).unwrap();
+    for amount in [
+        PaymentAmount::Max,
+        PaymentAmount::Exact(Zatoshis::const_from_u64(100_000)),
+    ] {
+        let quote = payment::propose(&network, height, &inputs, &to, amount, None, &rule).unwrap();
+        assert_eq!(quote.fee.into_u64(), 10_000);
+        assert_eq!(
+            quote.recipient_value.into_u64() + quote.change_value.into_u64(),
+            990_000
+        );
+        let mut pczt = Pczt::parse(&quote.pczt.serialize(), &network, height).unwrap();
+        pczt.finalize_io().unwrap();
+        pczt.sign_bonsai(|request| {
+            assert_eq!(request.public_key(), &key.public_key);
+            let sig = signer.sign(&[PqSignRequest {
+                origin: key.origin,
+                message: request.digest().to_vec(),
+                ctx: request.signing_context().into(),
+            }])?;
+            Ok::<_, zakura_pq_keys::PqSignerError>(Some(sig.into_iter().next().unwrap().0))
+        })
+        .unwrap();
+        assert_eq!(pczt.fee().unwrap(), quote.fee);
+        let tx = pczt.finalize().unwrap().extract().unwrap();
+        assert_eq!(
+            tx.consensus_branch_id(),
+            zcash_protocol::consensus::BranchId::Nu8
+        );
+    }
 }
 
 #[test]
@@ -1507,6 +1786,7 @@ async fn change_key_mismatch_stops_before_signing_or_submission() {
     .err()
     .unwrap();
     assert!(failure.contains("Change does not belong"), "{failure}");
+    assert!(claim_execution(f.path(), p.proposal_id, "wrong-change").is_err());
     let conn = open_readonly_conn(f.path()).unwrap();
     let unsigned: bool = conn
         .query_row(
