@@ -72,15 +72,6 @@
     "voting_power": "10"
   },
   {
-    "address": "8D7046DA913EEA025021C1C590EE1D7F019501DD",
-    "proposer_priority": "0",
-    "pub_key": {
-      "type": "tendermint/PubKeyEd25519",
-      "value": "xBIlVL0SXIm9oXOTAU7VyJyUY10Y9FtS1ZaZVKv54D4="
-    },
-    "voting_power": "10"
-  },
-  {
     "address": "9318704F16823F8221DDB32DEFAD6D6015FF04AC",
     "proposer_priority": "0",
     "pub_key": {
