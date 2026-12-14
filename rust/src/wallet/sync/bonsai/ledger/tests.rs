@@ -274,8 +274,13 @@ async fn imported_receive_key_survives_disconnect_and_account_write_failure() {
         .unwrap()
         .hardware_ufvk
         .unwrap();
-    let prepared = prepare_receive_key(network, &ufvk, 0, "test").unwrap();
     let device = device_account(f.path(), keys::parse_account_uuid(&f.uuid).unwrap()).unwrap();
+    let prepared = keys::HardwareReceiveKey {
+        ufvk: ufvk.clone(),
+        material: keys::PreparedReceiveKey::Ledger(
+            set_up_keys(&device, "test", &[0]).unwrap().pop().unwrap(),
+        ),
+    };
     LEDGERS.lock().unwrap().remove(&device.public_key);
 
     let file = tempfile::NamedTempFile::new().unwrap();

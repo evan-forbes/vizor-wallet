@@ -86,7 +86,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.11.1';
 
   @override
-  int get rustContentHash => -1451825463;
+  int get rustContentHash => -1488561506;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -1132,6 +1132,12 @@ abstract class RustLibApi extends BaseApi {
     required String appVersion,
   });
 
+  Stream<LedgerExportEvent> crateApiLedgerLedgerExportAccountWithReceiveKey({
+    required int accountIndex,
+    required String network,
+    required String appVersion,
+  });
+
   Future<String> crateApiLedgerLedgerExportUfvk({
     required int accountIndex,
     required String network,
@@ -1165,13 +1171,6 @@ abstract class RustLibApi extends BaseApi {
     required int accountIndex,
     required String network,
     required List<Uint8List> responses,
-  });
-
-  Future<HardwareReceiveKey> crateApiLedgerLedgerPrepareReceiveKey({
-    required String ufvk,
-    required int accountIndex,
-    required String network,
-    required String appVersion,
   });
 
   Future<List<LedgerActionSig>> crateApiLedgerLedgerSignPczt({
@@ -8979,6 +8978,48 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Stream<LedgerExportEvent> crateApiLedgerLedgerExportAccountWithReceiveKey({
+    required int accountIndex,
+    required String network,
+    required String appVersion,
+  }) {
+    final sink = RustStreamSink<LedgerExportEvent>();
+    unawaited(
+      handler.executeNormal(
+        NormalTask(
+          callFfi: (port_) {
+            final serializer = SseSerializer(generalizedFrbRustBinding);
+            sse_encode_u_32(accountIndex, serializer);
+            sse_encode_String(network, serializer);
+            sse_encode_String(appVersion, serializer);
+            sse_encode_StreamSink_ledger_export_event_Sse(sink, serializer);
+            pdeCallFfi(
+              generalizedFrbRustBinding,
+              serializer,
+              funcId: 180,
+              port: port_,
+            );
+          },
+          codec: SseCodec(
+            decodeSuccessData: sse_decode_unit,
+            decodeErrorData: sse_decode_String,
+          ),
+          constMeta: kCrateApiLedgerLedgerExportAccountWithReceiveKeyConstMeta,
+          argValues: [accountIndex, network, appVersion, sink],
+          apiImpl: this,
+        ),
+      ),
+    );
+    return sink.stream;
+  }
+
+  TaskConstMeta get kCrateApiLedgerLedgerExportAccountWithReceiveKeyConstMeta =>
+      const TaskConstMeta(
+        debugName: "ledger_export_account_with_receive_key",
+        argNames: ["accountIndex", "network", "appVersion", "sink"],
+      );
+
+  @override
   Future<String> crateApiLedgerLedgerExportUfvk({
     required int accountIndex,
     required String network,
@@ -8992,7 +9033,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 180,
+            funcId: 181,
             port: port_,
           );
         },
@@ -9033,7 +9074,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 181,
+            funcId: 182,
             port: port_,
           );
         },
@@ -9081,7 +9122,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 182,
+            funcId: 183,
             port: port_,
           );
         },
@@ -9124,7 +9165,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 183,
+            funcId: 184,
             port: port_,
           );
         },
@@ -9154,7 +9195,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 184,
+            funcId: 185,
             port: port_,
           );
         },
@@ -9188,7 +9229,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 185,
+            funcId: 186,
             port: port_,
           );
         },
@@ -9207,45 +9248,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(
         debugName: "ledger_parse_mobile_ufvk_responses",
         argNames: ["accountIndex", "network", "responses"],
-      );
-
-  @override
-  Future<HardwareReceiveKey> crateApiLedgerLedgerPrepareReceiveKey({
-    required String ufvk,
-    required int accountIndex,
-    required String network,
-    required String appVersion,
-  }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
-          final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_String(ufvk, serializer);
-          sse_encode_u_32(accountIndex, serializer);
-          sse_encode_String(network, serializer);
-          sse_encode_String(appVersion, serializer);
-          pdeCallFfi(
-            generalizedFrbRustBinding,
-            serializer,
-            funcId: 186,
-            port: port_,
-          );
-        },
-        codec: SseCodec(
-          decodeSuccessData: sse_decode_RustOpaque_HardwareReceiveKey,
-          decodeErrorData: sse_decode_String,
-        ),
-        constMeta: kCrateApiLedgerLedgerPrepareReceiveKeyConstMeta,
-        argValues: [ufvk, accountIndex, network, appVersion],
-        apiImpl: this,
-      ),
-    );
-  }
-
-  TaskConstMeta get kCrateApiLedgerLedgerPrepareReceiveKeyConstMeta =>
-      const TaskConstMeta(
-        debugName: "ledger_prepare_receive_key",
-        argNames: ["ufvk", "accountIndex", "network", "appVersion"],
       );
 
   @override
@@ -14330,6 +14332,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RustStreamSink<LedgerExportEvent>
+  dco_decode_StreamSink_ledger_export_event_Sse(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    throw UnimplementedError();
+  }
+
+  @protected
   RustStreamSink<LedgerSigningEvent>
   dco_decode_StreamSink_ledger_signing_event_Sse(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -15240,6 +15249,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  LedgerAccountExport dco_decode_box_autoadd_ledger_account_export(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_ledger_account_export(raw);
+  }
+
+  @protected
   LedgerAppSupport dco_decode_box_autoadd_ledger_app_support(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_ledger_app_support(raw);
@@ -16015,12 +16032,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   LedgerAccountExport dco_decode_ledger_account_export(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return LedgerAccountExport(
-      ufvk: dco_decode_String(arr[0]),
-      seedFingerprint: dco_decode_list_prim_u_8_strict(arr[1]),
-      accountIndex: dco_decode_u_32(arr[2]),
+      receiveKey: dco_decode_opt_box_autoadd_RustOpaque_HardwareReceiveKey(
+        arr[0],
+      ),
+      ufvk: dco_decode_String(arr[1]),
+      seedFingerprint: dco_decode_list_prim_u_8_strict(arr[2]),
+      accountIndex: dco_decode_u_32(arr[3]),
     );
   }
 
@@ -16094,6 +16114,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return LedgerDeviceApp(
       appName: dco_decode_String(arr[0]),
       appVersion: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  LedgerExportEvent dco_decode_ledger_export_event(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 1)
+      throw Exception('unexpected arr length: expect 1 but see ${arr.length}');
+    return LedgerExportEvent(
+      account: dco_decode_opt_box_autoadd_ledger_account_export(arr[0]),
     );
   }
 
@@ -17270,6 +17301,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_immediate_share_key(raw);
+  }
+
+  @protected
+  LedgerAccountExport? dco_decode_opt_box_autoadd_ledger_account_export(
+    dynamic raw,
+  ) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_ledger_account_export(raw);
   }
 
   @protected
@@ -19018,6 +19059,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  RustStreamSink<LedgerExportEvent>
+  sse_decode_StreamSink_ledger_export_event_Sse(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    throw UnimplementedError('Unreachable ()');
+  }
+
+  @protected
   RustStreamSink<LedgerSigningEvent>
   sse_decode_StreamSink_ledger_signing_event_Sse(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -20110,6 +20158,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  LedgerAccountExport sse_decode_box_autoadd_ledger_account_export(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_ledger_account_export(deserializer));
+  }
+
+  @protected
   LedgerAppSupport sse_decode_box_autoadd_ledger_app_support(
     SseDeserializer deserializer,
   ) {
@@ -21023,10 +21079,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_receiveKey =
+        sse_decode_opt_box_autoadd_RustOpaque_HardwareReceiveKey(deserializer);
     var var_ufvk = sse_decode_String(deserializer);
     var var_seedFingerprint = sse_decode_list_prim_u_8_strict(deserializer);
     var var_accountIndex = sse_decode_u_32(deserializer);
     return LedgerAccountExport(
+      receiveKey: var_receiveKey,
       ufvk: var_ufvk,
       seedFingerprint: var_seedFingerprint,
       accountIndex: var_accountIndex,
@@ -21112,6 +21171,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_appName = sse_decode_String(deserializer);
     var var_appVersion = sse_decode_String(deserializer);
     return LedgerDeviceApp(appName: var_appName, appVersion: var_appVersion);
+  }
+
+  @protected
+  LedgerExportEvent sse_decode_ledger_export_event(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_account = sse_decode_opt_box_autoadd_ledger_account_export(
+      deserializer,
+    );
+    return LedgerExportEvent(account: var_account);
   }
 
   @protected
@@ -22894,6 +22964,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_immediate_share_key(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  LedgerAccountExport? sse_decode_opt_box_autoadd_ledger_account_export(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_ledger_account_export(deserializer));
     } else {
       return null;
     }
@@ -25228,6 +25311,23 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_StreamSink_ledger_export_event_Sse(
+    RustStreamSink<LedgerExportEvent> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(
+      self.setupAndSerialize(
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_ledger_export_event,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+      ),
+      serializer,
+    );
+  }
+
+  @protected
   void sse_encode_StreamSink_ledger_signing_event_Sse(
     RustStreamSink<LedgerSigningEvent> self,
     SseSerializer serializer,
@@ -26094,6 +26194,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_ledger_account_export(
+    LedgerAccountExport self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_ledger_account_export(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_ledger_app_support(
     LedgerAppSupport self,
     SseSerializer serializer,
@@ -26881,6 +26990,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_RustOpaque_HardwareReceiveKey(
+      self.receiveKey,
+      serializer,
+    );
     sse_encode_String(self.ufvk, serializer);
     sse_encode_list_prim_u_8_strict(self.seedFingerprint, serializer);
     sse_encode_u_32(self.accountIndex, serializer);
@@ -26950,6 +27063,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.appName, serializer);
     sse_encode_String(self.appVersion, serializer);
+  }
+
+  @protected
+  void sse_encode_ledger_export_event(
+    LedgerExportEvent self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_ledger_account_export(self.account, serializer);
   }
 
   @protected
@@ -28429,6 +28551,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_immediate_share_key(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_ledger_account_export(
+    LedgerAccountExport? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_ledger_account_export(self, serializer);
     }
   }
 
